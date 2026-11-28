@@ -14,7 +14,7 @@ from pproc.common.parallel import parallel_processing, sigterm_handler
 from pproc.common.param_requester import ParamRequester
 from pproc.config.types import ClimParamConfig, RegimesConfig
 from pproc.common.utils import dict_product
-from pproc.regimes import get_classifier
+from pproc.regimes.classifiers import get_classifier
 from pproc.signi.clim import retrieve_clim
 
 
