@@ -68,7 +68,7 @@ def prob_iteration(
     window_id: str,
     accum: Accumulator,
     thresholds: list[ThresholdConfig],
-    clim_metadata: Optional[dict] = None,
+    clim_metadata: Optional[eccodes.GRIBMessage] = None,
 ):
     with ResourceMeter(
         f"Param {param.name}, window {window_id}, computing threshold probs"
