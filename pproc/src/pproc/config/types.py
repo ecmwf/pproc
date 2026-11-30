@@ -1810,7 +1810,7 @@ class FlightLevelsConfig(AccumConfig):
 
 
 class ClassifierConfig(BaseModel):
-    regimes: Literal["grams", "naobl"]
+    regimes: Literal["naobl", "four", "seven"]
     path: str
     project_kwargs: dict[str, Any] = {}
 
