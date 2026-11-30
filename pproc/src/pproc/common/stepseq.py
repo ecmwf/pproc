@@ -75,17 +75,26 @@ def stepseq_ranges(
         yield range(start, start + width + 1, by)
 
 
-def timespan_to_steprange(step: int, timespan: str) -> str:
+def timespan_to_steprange(step: int | str, timespan: str) -> str:
+    steps = list(map(int, str(step).split("-")))
     if timespan == "none":
-        return str(step)
+        if len(steps) != 1:
+            raise ValueError(f"Expected a single step for timespan 'none', got {step}")
+        return str(steps[0])
     if timespan == "fs":
-        return f"0-{step}"
+        if len(steps) != 1:
+            raise ValueError(f"Expected a single step for timespan 'fs', got {step}")
+        return f"0-{steps[0]}"
     if "h" not in timespan:
         raise ValueError(f"Expected hourly timespan, got {timespan}")
-    end = step
-    start = step - int(timespan.replace("h", ""))
+    end = steps[-1]
+    start = end - int(timespan.replace("h", ""))
     if start < 0:
         raise ValueError(f"Start of step range cannot be negative, got {start}")
+    if len(steps) != 1 and start != steps[0]:
+        raise ValueError(
+            f"Timespan does not match the provided step range, got {step} and timespan {timespan}"
+        )
     return f"{start}-{end}"
 
 
