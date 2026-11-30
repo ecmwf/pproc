@@ -113,7 +113,7 @@ class ParamConfig(BaseModel):
             **inputs.overrides,
         )
         if self.derive_timespan:
-            end, timespan = steprange_to_timespan(step, "none")
+            end, timespan = steprange_to_timespan(reqs["step"], "none")
             reqs["timespan"] = timespan
             # reqs["step"] = end
 
