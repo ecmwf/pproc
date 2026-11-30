@@ -19,6 +19,7 @@ from pproc.config.io import Output
 from pproc.config.recovery import BaseRecovery
 from pproc.common.accumulation import Accumulator
 from pproc.common.io import write_grib
+from pproc.common.grib_helpers import fill_template_values
 from pproc.prob.threshold import ThresholdConfig, SingleThreshold
 
 
@@ -83,10 +84,10 @@ def prob_iteration(
             grib_set = accum.grib_keys().copy()
             grib_set.update(out_prob.metadata)
             grib_set.update(
-                threshold.grib_keys(
-                    grib_set.get("edition", template["edition"]), clim_metadata
-                )
+                threshold.grib_keys(grib_set.get("edition", template["edition"]))
             )
+            if clim_metadata:
+                grib_set = fill_template_values(grib_set, clim_metadata, prefix="clim")
             write_grib(out_prob.target, template, window_probability, grib_set)
 
         out_prob.target.flush()
