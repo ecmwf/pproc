@@ -115,7 +115,7 @@ class ParamConfig(BaseModel):
         if self.derive_timespan:
             for req in reqs:
                 # Skip if step not yet populated in request
-                if "step" not in req:
+                if not isinstance(req.get("step", None), (str, int)):
                     continue
                 end, timespan = steprange_to_timespan(req["step"], "none")
                 req["timespan"] = timespan
