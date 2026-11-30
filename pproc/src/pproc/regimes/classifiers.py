@@ -7,10 +7,6 @@ from typing import Literal
 import xarray as xr
 from earthkit.meteo.regimes import regime_index
 
-from pproc.regimes.naobl_regimes import NAOBLRegimesClassifier
-from pproc.regimes.four_regimes import FourRegimesClassifier
-from pproc.regimes.seven_regimes import SevenRegimesClassifier
-
 
 class RegimesClassifier(abc.ABC):
     def __init__(self, path):
@@ -54,9 +50,15 @@ class RegimesClassifier(abc.ABC):
 
 def get_classifier(name: Literal["naobl", "four", "seven"], path: str) -> RegimesClassifier:
     if name == "naobl":
+        from pproc.regimes.naobl_regimes import NAOBLRegimesClassifier
+
         return NAOBLRegimesClassifier(path)
     elif name == "four":
+        from pproc.regimes.four_regimes import FourRegimesClassifier
+
         return FourRegimesClassifier(path)
     elif name == "seven":
+        from pproc.regimes.seven_regimes import SevenRegimesClassifier
+
         return SevenRegimesClassifier(path)
     raise ValueError(name)
