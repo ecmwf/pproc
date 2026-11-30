@@ -95,9 +95,10 @@ def fill_template_values(
 ) -> dict:
     metadata = metadata.copy()
     for key, val in metadata.items():
-        if prefix and f"{prefix}." not in val:
-            continue
-        val = val.replace(f"{prefix}.", "")
+        if prefix and isinstance(val, str):
+            if f"{prefix}." not in val:
+                continue
+            val = val.replace(f"{prefix}.", "")
         if isinstance(val, str):
             metadata[key] = fill_template_value(val, template_map)
         if isinstance(val, list):
