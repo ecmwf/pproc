@@ -597,7 +597,11 @@ class ProbParamConfig(ClimParamConfig):
             self.clim.total_fields = self.compute_totalfields(inputs, "clim")
 
     def _merge_clim(self, other: Self) -> None:
-        return None
+        clim = self.clim.model_dump(by_alias=True, exclude={"inputs"})
+        other_clim = other.clim.model_dump(by_alias=True, exclude={"inputs"})
+        if clim != other_clim:
+            raise ValueError("Cannot merge different clim configs")
+        return clim
 
     def _merge_name(self, other: Self) -> str:
         return self.name
