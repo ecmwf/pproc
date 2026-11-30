@@ -70,10 +70,10 @@ class LookupPatterns(Patterns):
         array_like
             Shape ``(*index.shape, n_patterns, *grid_shape)``.
         """
-        index = np.asarray(self._lookup(**patterns_coords))
+        index = self.xp.asarray(self._lookup(**patterns_coords))
         if ((index < 0) | (index >= self._table.shape[0])).any():
             raise ValueError("lookup index is outside of the table")
-        return self._table[self.xp.asarray(index)]
+        return self._table[index]
 
 
 class FourRegimesClassifier(RegimesClassifier):
