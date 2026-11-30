@@ -113,9 +113,10 @@ class ParamConfig(BaseModel):
             **inputs.overrides,
         )
         if self.derive_timespan:
-            end, timespan = steprange_to_timespan(reqs["step"], "none")
-            reqs["timespan"] = timespan
-            # reqs["step"] = end
+            for req in reqs:
+                end, timespan = steprange_to_timespan(req["step"], "none")
+                req["timespan"] = timespan
+                # req["step"] = end
 
         if self.vod2uv:
             requests = [reqs]
