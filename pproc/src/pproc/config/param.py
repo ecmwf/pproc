@@ -208,7 +208,7 @@ class ParamConfig(BaseModel):
                         req_timespan = timespan
                         req_steps = [end]
                     else:
-                        req_steps.append(start)
+                        req_steps.append(end)
                 yield {**req, "timespan": req_timespan, "step": req_steps}
             else:
                 yield req
