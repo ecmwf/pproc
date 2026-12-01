@@ -59,16 +59,12 @@ class EFI(Index):
     ):
         if in_template.get("type") in ["cf", "fc"]:
             efi_control = extreme.efi(clim, ens[:1, :], self.eps)
-            control_keys = fill_template_values(
-                metadata, {"num_fields": 1}
-            )
+            control_keys = fill_template_values(metadata, {"num_fields": 1})
             control_keys = efi_metadata_control(out_template, control_keys)
             common.io.write_grib(target, out_template, efi_control, control_keys)
 
         efi = extreme.efi(clim, ens, self.eps)
-        efi_keys = fill_template_values(
-            metadata, {"num_fields": len(ens)}
-        )
+        efi_keys = fill_template_values(metadata, {"num_fields": len(ens)})
         efi_keys = efi_metadata(out_template, efi_keys)
         common.io.write_grib(target, out_template, efi, efi_keys)
 
@@ -107,9 +103,7 @@ class SOT(Index):
         out_template: GRIBMessage,
         metadata: dict,
     ):
-        sot_keys = fill_template_values(
-            metadata, {"num_fields": len(ens)}
-        )
+        sot_keys = fill_template_values(metadata, {"num_fields": len(ens)})
         for perc in self.sot_perc:
             sot = extreme.sot(clim, ens, perc, self.eps)
             sot_keys = sot_metadata(out_template, perc, sot_keys)
@@ -145,9 +139,7 @@ class CPF(Index):
             symmetric=self.symmetric,
             from_zero=self.from_zero,
         )
-        cpf_keys = fill_template_values(
-            metadata, {"num_fields": len(ens)}
-        )
+        cpf_keys = fill_template_values(metadata, {"num_fields": len(ens)})
         cpf_keys = cpf_metadata(out_template, cpf_keys)
         common.io.write_grib(target, out_template, cpf, cpf_keys)
 
