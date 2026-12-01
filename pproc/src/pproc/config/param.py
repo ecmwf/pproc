@@ -119,7 +119,7 @@ class ParamConfig(BaseModel):
                     continue
                 end, timespan = steprange_to_timespan(req["step"], "none")
                 req["timespan"] = timespan
-                # req["step"] = end
+                req["step"] = end
 
         if self.vod2uv:
             requests = [reqs]
