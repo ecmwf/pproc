@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field, Discriminator, Tag, model_validator
 from typing import Union, Any, Optional, Literal, Annotated, List
 
+import eccodes
+
 
 class SingleThreshold(BaseModel):
     type_: Literal["single"] = Field("single", alias="type")
@@ -97,7 +99,7 @@ class ThresholdConfig(BaseModel):
             ]
         return data
 
-    def grib_keys(self, edition: int, clim_metadata: Optional[dict] = None) -> dict:
+    def grib_keys(self, edition: int) -> dict:
         """
         Creates dictionary of threshold related grib headers
         """
@@ -105,7 +107,5 @@ class ThresholdConfig(BaseModel):
         if "paramId" in self.metadata:
             threshold_dict["paramId"] = self.metadata["paramId"]
         threshold_dict.update(self.param_thresholds[0].grib_keys(edition))
-        if edition == 2 and clim_metadata:
-            threshold_dict.update(clim_metadata)
         threshold_dict.update(self.metadata)
         return threshold_dict

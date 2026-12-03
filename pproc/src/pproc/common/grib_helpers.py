@@ -71,7 +71,7 @@ _TYPES = {
 }
 
 
-def fill_template_value(val: str, template_map: dict):
+def fill_template_value(val: str, template_map: dict | eccodes.GRIBMessage):
     m = _TEMPLATE_RE.fullmatch(val)
     if m is not None:
         value, tp = m.groups()
@@ -80,19 +80,25 @@ def fill_template_value(val: str, template_map: dict):
         return template_map[value] if len(tp) == 0 else _TYPES[tp](template_map[value])
 
     expr_match = _EXPR_TEMPLATE_RE.fullmatch(val)
-    in_map = any(k in val for k in template_map.keys())
-    if expr_match is None or not in_map:
+    in_map = [k for k in template_map.keys() if k in val]
+    if expr_match is None or len(in_map) == 0:
         return val
     return eval(
         expr_match.group(1).strip(),
         {"__builtins__": {}},
-        {**_TYPES, **template_map},
+        {**_TYPES, **{k: template_map[k] for k in in_map}},
     )
 
 
-def fill_template_values(metadata: dict, template_map: dict) -> dict:
+def fill_template_values(
+    metadata: dict, template_map: dict | eccodes.GRIBMessage, prefix: str = ""
+) -> dict:
     metadata = metadata.copy()
     for key, val in metadata.items():
+        if prefix and isinstance(val, str):
+            if f"{prefix}." not in val:
+                continue
+            val = val.replace(f"{prefix}.", "")
         if isinstance(val, str):
             metadata[key] = fill_template_value(val, template_map)
         if isinstance(val, list):

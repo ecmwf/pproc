@@ -16,6 +16,7 @@ from eccodes import GRIBMessage
 import numpy as np
 
 from pproc import common
+from pproc.common.grib_helpers import fill_template_values
 from pproc.config.targets import Target
 from pproc.extremes.grib import (
     cpf_metadata,
@@ -58,11 +59,13 @@ class EFI(Index):
     ):
         if in_template.get("type") in ["cf", "fc"]:
             efi_control = extreme.efi(clim, ens[:1, :], self.eps)
-            control_keys = efi_metadata_control(out_template, metadata)
+            control_keys = fill_template_values(metadata, {"num_fields": 1})
+            control_keys = efi_metadata_control(out_template, control_keys)
             common.io.write_grib(target, out_template, efi_control, control_keys)
 
         efi = extreme.efi(clim, ens, self.eps)
-        efi_keys = efi_metadata(out_template, metadata)
+        efi_keys = fill_template_values(metadata, {"num_fields": len(ens)})
+        efi_keys = efi_metadata(out_template, efi_keys)
         common.io.write_grib(target, out_template, efi, efi_keys)
 
 
@@ -100,9 +103,10 @@ class SOT(Index):
         out_template: GRIBMessage,
         metadata: dict,
     ):
+        sot_keys = fill_template_values(metadata, {"num_fields": len(ens)})
         for perc in self.sot_perc:
             sot = extreme.sot(clim, ens, perc, self.eps)
-            sot_keys = sot_metadata(out_template, perc, metadata)
+            sot_keys = sot_metadata(out_template, perc, sot_keys)
             common.io.write_grib(target, out_template, sot, sot_keys)
 
 
@@ -135,7 +139,8 @@ class CPF(Index):
             symmetric=self.symmetric,
             from_zero=self.from_zero,
         )
-        cpf_keys = cpf_metadata(out_template, metadata)
+        cpf_keys = fill_template_values(metadata, {"num_fields": len(ens)})
+        cpf_keys = cpf_metadata(out_template, cpf_keys)
         common.io.write_grib(target, out_template, cpf, cpf_keys)
 
 
