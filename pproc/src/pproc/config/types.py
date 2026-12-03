@@ -596,7 +596,11 @@ class ProbParamConfig(ClimParamConfig):
         if self.clim is not None and self.clim.total_fields == 0:
             self.clim.total_fields = self.compute_totalfields(inputs, "clim")
 
-    def _merge_clim(self, other: Self) -> None:
+    def _merge_clim(self, other: Self) -> Optional[dict]:
+        if self.clim is None:
+            if other.clim is not None:
+                raise ValueError("Cannot merge different clim configs")
+            return None
         clim = self.clim.model_dump(by_alias=True, exclude={"inputs"})
         other_clim = other.clim.model_dump(by_alias=True, exclude={"inputs"})
         if clim != other_clim:
