@@ -185,6 +185,7 @@ class Accumulation(metaclass=ABCMeta):
                 "end_coord": end,
                 "coords_span": coords_span(dim, start, end),
                 "coords_increment": coords_increment(dim, self.coords),
+                "step_range": steprange,
             },
         )
 
