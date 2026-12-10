@@ -145,6 +145,10 @@ class Accumulation(metaclass=ABCMeta):
 
     def grib_keys(self, dim: str) -> dict:
         grib_header = self._grib_keys.copy()
+        template_values = {
+            "num_coords": len(self.coords),
+            "coords_increment": coords_increment(dim, self.coords),
+        }
         if dim == "step":
             steps = self.name.split("-")
             if len(steps) > 1:
@@ -164,6 +168,7 @@ class Accumulation(metaclass=ABCMeta):
                         "stepType", "max"
                     )  # Don't override if set in config
                 grib_header.setdefault("stepRange", steprange)
+                template_values["step_range"] = steprange
             else:
                 assert end == start, f"Start step can not be greater than end step"
                 if "timeRangeIndicator" not in grib_header:
@@ -177,16 +182,14 @@ class Accumulation(metaclass=ABCMeta):
         else:
             start = self.coords[0]
             end = self.coords[-1]
-        return fill_template_values(
-            grib_header,
+        template_values.update(
             {
-                "num_coords": len(self.coords),
                 "start_coord": start,
                 "end_coord": end,
                 "coords_span": coords_span(dim, start, end),
-                "coords_increment": coords_increment(dim, self.coords),
             },
         )
+        return fill_template_values(grib_header, template_values)
 
     @abstractmethod
     def combine(self, coord: Coord, values: np.ndarray) -> bool:
