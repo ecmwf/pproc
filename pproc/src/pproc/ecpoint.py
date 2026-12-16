@@ -16,11 +16,10 @@ import signal
 import logging
 import numexpr
 
-import eccodes
 from meters import ResourceMeter
 from conflator import Conflator
 import earthkit.data
-from earthkit.data.utils.message import CodesHandle
+from earthkit.data.readers.grib.handle import GribCodesHandle
 
 from pproc.config.types import ECPointConfig, ECPointParamConfig
 from pproc.config.io import InputsCollection
@@ -31,9 +30,13 @@ from pproc.common.parallel import (
     sigterm_handler,
     QueueingExecutor,
 )
-from pproc.common.io import write_grib, GribMetadata
+from pproc.common.io import (
+    write_grib,
+    GribMetadata,
+)
+from pproc.common.earthkitdata import field_to_handle, fieldlist_from_array
 from pproc.common.accumulation_manager import AccumulationManager
-from pproc.ecpt.predictors import compute_predictors
+from pproc.ecpt.predictors import compute_predictors, select_param
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +62,7 @@ class FilteredParamRequester(ParamRequester):
         return super().retrieve_data(step=step, **kwargs)
 
 
-def grid_bc_metadata(template: CodesHandle, out_keys: dict) -> tuple[CodesHandle, dict]:
+def grid_bc_metadata(template: GribCodesHandle, out_keys: dict) -> tuple[GribCodesHandle, dict]:
     edition = out_keys.get("edition", template.get("edition"))
     if edition not in (1, 2):
         raise ValueError(f"Unsupported GRIB edition {edition}")
@@ -91,8 +94,8 @@ def grid_bc_metadata(template: CodesHandle, out_keys: dict) -> tuple[CodesHandle
 
 
 def weather_types_metadata(
-    template: CodesHandle, out_keys: dict
-) -> tuple[CodesHandle, dict]:
+    template: GribCodesHandle, out_keys: dict
+) -> tuple[GribCodesHandle, dict]:
     edition = out_keys.get("edition", template.get("edition"))
     if edition not in (1, 2):
         raise ValueError(f"Unsupported GRIB edition {edition}")
@@ -128,7 +131,7 @@ def weather_types_metadata(
     return template, grib_keys
 
 
-def members_metadata(template: CodesHandle, out_keys: dict) -> dict:
+def members_metadata(template: GribCodesHandle, out_keys: dict) -> dict:
     edition = out_keys.get("edition", template.get("edition"))
     if edition not in (1, 2):
         raise ValueError(f"Unsupported GRIB edition {edition}")
@@ -244,6 +247,27 @@ def compute_weather_types(
                 )
             yield pt_bc_allwt, np.mean(pt_bc_allwt, axis=0), wt_allwt
 
+def count_params(fields: earthkit.data.FieldList) -> int:
+    """Number of distinct parameters in the fieldlist"""
+    return len(fields.unique("metadata.param")["metadata.param"])
+
+
+def add_to_input_sets(
+    input_sets: list[dict],
+    values: np.ndarray,
+    metadata: List[GribMetadata],
+) -> None:
+    """Create fields from values and templates, and add each parameter to the
+    input sets which do not have it yet"""
+    new_fields = fieldlist_from_array(values, metadata)
+    for fields in new_fields.group_by("metadata.param"):
+        field_name = fields[0].get("metadata.param")
+        for input_set in input_sets:
+            if len(select_param(input_set["input_params"], field_name)) == 0:
+                input_set["input_params"] = earthkit.data.concat(
+                    input_set["input_params"], fields
+                )
+
 
 def ecpoint_iteration(
     config: ECPointConfig,
@@ -253,10 +277,10 @@ def ecpoint_iteration(
     out_keys: dict,
 ):
     logging.info(
-        f"Processing {window_id}, fields: \n {input_params.ls(namespace='mars')}"
+        f"Processing {window_id}, fields: \n {input_params.ls(collections='metadata.mars')}"
     )
     with ResourceMeter(f"Compute predictant and predictors: {window_id}"):
-        predictant = input_params.sel(param=config.predictant)
+        predictant = select_param(input_params, config.predictant)
         predictors = compute_predictors(
             config, param, out_keys["stepRange"], input_params
         )
@@ -281,13 +305,12 @@ def ecpoint_iteration(
                 config.parallelisation.n_par_compute,
             )
         ):
-
             # Scale outputs, needed for grib 2 rainfall in metres
             if config.scale_outputs is not None:
                 pt_bc_allwt *= config.scale_outputs
                 grid_bc_allwt *= config.scale_outputs
 
-            template = predictant[index].metadata()._handle
+            template = field_to_handle(predictant[index])
             bs_message, metadata = grid_bc_metadata(
                 template,
                 {
@@ -369,8 +392,8 @@ def main():
                     input_param, cfg.inputs, total=input_param.total_fields
                 )
                 metadata, data = requester.retrieve_data()
-                static_data += earthkit.data.FieldList.from_array(
-                    data, [x.to_ekmetadata() for x in metadata]
+                static_data = earthkit.data.concat(
+                    static_data, fieldlist_from_array(data, metadata)
                 )
             else:
                 for dim, vals in new_manager.dims.items():
@@ -410,26 +433,13 @@ def main():
                                     "input_params": static_data,
                                 }
                             )
-                        new_fields = earthkit.data.FieldList.from_array(
-                            completed_window.values,
-                            [x.to_ekmetadata() for x in param_metadata],
+                        add_to_input_sets(
+                            input_sets, completed_window.values, param_metadata
                         )
-                        for fields in new_fields.group_by("param"):
-                            field_name = fields.metadata()[0]["param"]
-                            for input_set in input_sets:
-                                if (
-                                    len(input_set["input_params"].sel(param=field_name))
-                                    == 0
-                                ):
-                                    input_set["input_params"] += fields
                     del ens
                 checked = 0
                 while checked < len(input_sets):
-                    num_inputs = len(
-                        input_sets[checked]["input_params"]
-                        .ls(keys=["param"])["param"]
-                        .unique()
-                    )
+                    num_inputs = count_params(input_sets[checked]["input_params"])
                     if num_inputs == param.num_inputs:
                         ecpoint_partial(**input_sets[checked])
                         del input_sets[checked]
