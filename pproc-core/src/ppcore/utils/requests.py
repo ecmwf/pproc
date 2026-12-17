@@ -8,8 +8,8 @@ from typing import Iterator, Optional, Iterable, Any
 
 import numpy as np
 import pandas as pd
-from qubed import Qube
 
+from ppcore.utils.qube import qube_from_datacubes, qube_to_datacubes
 from ppcore.utils.dicts import deep_update
 from ppcore.utils.dicts import dict_product
 from ppcore.utils.helpers import to_list
@@ -105,10 +105,8 @@ def squeeze(reqs: list[dict], dims: list[str]) -> Iterator[dict]:
 
 
 def datacubes(reqs: list[dict]) -> Iterator[dict]:
-    qube = Qube.empty()
-    for req in reqs:
-        qube = qube | Qube.from_datacube(req)
-    for dataqube in qube.datacubes():
+    qube = qube_from_datacubes(reqs)
+    for dataqube in qube_to_datacubes(qube):
         yield {key: val if len(val) > 1 else val[0] for key, val in dataqube.items()}
 
 

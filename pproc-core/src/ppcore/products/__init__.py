@@ -8,9 +8,9 @@ from typing import Optional, Union
 from earthkit.workflows.graph import Graph, deduplicate_nodes
 from earthkit.workflows.fluent import Action, merge
 from earthkit.workflows.nodetree import datacubes
-from qubed import Qube
 
 from earthkit.workflows.plugins.pproc.fluent import path_from_request
+from ppcore.utils.qube import qube_from_datacubes, qube_to_datacubes
 from ppcore.utils.requests import expand
 from ppcore.configs import from_outputs as config_from_outputs
 from ppcore.configs.product import ProductConfig
@@ -92,15 +92,13 @@ def action_from_outputs(
     # TODO: enable generating outputs with a mix of instantaneous steps and step ranges
     # Should be done with changing more generally all values for "step" in requests to be
     # strings
-    qube = Qube.empty()
-    for request in expanded_requests:
-        qube = qube | qube.from_datacube(request)
+    qube = qube_from_datacubes(expanded_requests)
     promote = {dim for dim, values in qube.axes().items() if len(values) > 1}
 
     actions = []
     for request in expanded_requests:
         request_path = ""
-        for datacube in qube.datacubes():
+        for datacube in qube_to_datacubes(qube):
             if all([request[x] in datacube.get(x, []) for x in request.keys()]):
                 request_path = path_from_request(datacube)
                 break

@@ -374,16 +374,10 @@ def test_inputs(request, output):
     for dataset, clim in [(forecast, False), (climatology, True)]:
         if dataset is None:
             continue
-        generated_inputs = list(
-            qube_from_datacubes(
-                [
-                    extract_mars(x)
-                    for x in all_inputs
-                    if x.get("climatology", False) == clim
-                ]
-            ).datacubes()
-        )
-        expected_inputs = list(definition_to_dataset(dataset).qube.datacubes())
+        generated_inputs = qube_from_datacubes(
+            [extract_mars(x) for x in all_inputs if x.get("climatology", False) == clim]
+        ).to_datacubes()
+        expected_inputs = definition_to_dataset(dataset).qube.to_datacubes()
         assert expected_inputs == generated_inputs
 
     generated = list(
@@ -396,16 +390,14 @@ def test_inputs(request, output):
     for dataset, clim in [(forecast, False), (climatology, True)]:
         if dataset is None:
             continue
-        generated_inputs = list(
-            qube_from_datacubes(
-                [
-                    extract_mars(x)
-                    for x in generated[0][1]
-                    if x.get("climatology", False) == clim
-                ]
-            ).datacubes()
-        )
-        expected_inputs = list(definition_to_dataset(dataset).qube.datacubes())
+        generated_inputs = qube_from_datacubes(
+            [
+                extract_mars(x)
+                for x in generated[0][1]
+                if x.get("climatology", False) == clim
+            ]
+        ).to_datacubes()
+        expected_inputs = definition_to_dataset(dataset).qube.to_datacubes()
         assert expected_inputs == generated_inputs
 
 
@@ -489,7 +481,7 @@ def test_input_format():
         assert out in expected_outputs
         for inp in inputs:
             selection, _ = definition_to_dataset(dataset).select(inp)
-            assert selection.n_leaves > 0
+            assert not selection.is_empty()
 
 
 @pytest.mark.parametrize(

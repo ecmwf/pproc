@@ -8,7 +8,7 @@ from typing import Any, Iterator, Optional, Union, Literal
 
 from pydantic import field_validator
 
-from qubed import Qube
+from qubed import Qube  # ty: ignore[unresolved-import]
 from earthkit.workflows.plugins.pproc.utils.pydantic_utils import PProcBaseModel
 from earthkit.workflows.plugins.pproc.utils.metadata import fill_template_values
 from ppcore.schema.base import BaseSchema
@@ -38,7 +38,7 @@ from ppcore.utils.requests import (
     expand,
 )
 from ppcore.utils.mars import NAMESPACE, extract_mars
-from ppcore.utils.qube import union
+from ppcore.utils.qube import qube_to_datacubes, union
 
 logger = logging.getLogger(__name__)
 
@@ -121,14 +121,14 @@ class ForecastInput(PProcBaseModel):
         datacubes = []
         if (
             getattr(forecast, "unperturbed", None) is not None
-            and selection.select(forecast.unperturbed).n_leaves > 0  # type: ignore
+            and not selection.select(forecast.unperturbed).is_empty()  # type: ignore
         ):
-            datacubes.extend(selection.select(forecast.unperturbed).datacubes())  # type: ignore
+            datacubes.extend(qube_to_datacubes(selection.select(forecast.unperturbed)))  # type: ignore
             datacubes.extend(
-                cube for cube in selection.datacubes() if cube not in datacubes
+                cube for cube in qube_to_datacubes(selection) if cube not in datacubes
             )
         else:
-            datacubes = list(selection.datacubes())
+            datacubes = qube_to_datacubes(selection)
         for cube in datacubes:
             cube.update(override)
             for key in pop:
@@ -166,14 +166,14 @@ class ForecastInput(PProcBaseModel):
             "Selected %s from forecast using selection %s", request_qube, selection
         )
         seen = set()
-        for cube in request_qube.datacubes():
+        for cube in qube_to_datacubes(request_qube):
             for selection in zip(*[cube[axis] for axis in groupby if axis in cube]):
                 selection_key = str(selection)
                 if selection_key in seen:
                     continue
                 seen.add(selection_key)
                 selected = request_qube.select(dict(zip(groupby, selection)))
-                if selected.n_leaves == 0:
+                if selected.is_empty():
                     raise KeyError(
                         f"No datacubes available for selection {selection} from request {request_qube}"
                     )

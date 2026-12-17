@@ -5,13 +5,15 @@
 from typing import Optional, Annotated, Union, Literal, Self, overload
 from dataclasses import dataclass
 from functools import cached_property
-from qubed import Qube
+
+from qubed import Qube  # ty: ignore[unresolved-import]
 from pydantic import Field, model_validator, field_validator
 import bisect
 import logging
 import numpy as np
 
 from earthkit.workflows.plugins.pproc.utils.pydantic_utils import PProcBaseModel
+from ppcore.utils.qube import qube_from_datacubes
 from ppcore.utils.requests import validate_request
 from ppcore.schema.exceptions import PProcDatasetError
 
@@ -80,18 +82,16 @@ class Dataset:
 
     @cached_property
     def qube(self) -> Qube:
-        dataqube = Qube.empty()
-        for cube in self.datacubes:
-            dataqube = dataqube | Qube.from_datacube(cube)
-        return dataqube
+        return qube_from_datacubes(self.datacubes)
 
     @cached_property
     def wave_qube(self) -> Qube:
         if self.wave is None:
             raise PProcDatasetError("No wave configuration defined for this forecast")
         wave_qube = Qube.empty()
-        for condition in self.wave:
-            wave_qube = wave_qube | self.qube.select(condition)
+        wave_qube.append_many(
+            [self.qube.select(condition) for condition in self.wave], reordering=True
+        )
         return wave_qube
 
     @cached_property
@@ -131,7 +131,7 @@ class Dataset:
         number_axes = sorted(qube.axes()["number"])
         start = bisect.bisect_left(number, number_axes[0])
         end = bisect.bisect_right(number, number_axes[-1])
-        return qube.select({"number": number[start:end]})  # type: ignore
+        return qube.select({"number": number[start:end]})
 
     def select(
         self, selection: dict, select_to_override: bool = False
@@ -141,7 +141,8 @@ class Dataset:
         number = selection.pop("number", None)
         stream_qube = self.stream_qube(stream)
         type_qube = self.type_qube(tp, number)
-        qube = stream_qube & type_qube
+        # Intersection of the two Qubes, which qubed does not implement
+        qube = stream_qube - (stream_qube - type_qube)
         overrides = {}
         for key, vals in selection.items():
             logger.debug(f"Selecting {key}:{vals} from {qube}")
@@ -163,7 +164,7 @@ class Dataset:
         qube = self.qube
         if time is not None and len(qube.axes().get("time", [])) > 1:
             qube = self.qube.select({"time": time})
-            if qube.n_leaves == 0:
+            if qube.is_empty():
                 raise PProcDatasetError(f"No datacubes available for time {time}")
         steps = list(qube.axes()["step"])
         return sorted(
@@ -171,10 +172,10 @@ class Dataset:
         )
 
     def sample_datacube(self, qube: Optional[Qube] = None) -> dict:
-        qube = qube or self.qube
-        if qube.n_leaves == 0:
+        qube = self.qube if qube is None else qube
+        if qube.is_empty():
             raise PProcDatasetError("No datacubes available for this forecast")
-        return validate_request(list(qube.datacubes())[0])
+        return validate_request(qube.to_datacubes()[0])
 
 
 @dataclass(kw_only=True)
@@ -197,7 +198,7 @@ class Forecast(Dataset):
         n_perturbed = len(self.qube.axes().get("number", []))
         n_unperturbed = 0
         if self.unperturbed is not None:
-            n_unperturbed = 1 if self.type_qube("unperturbed").n_leaves > 0 else 0
+            n_unperturbed = 0 if self.type_qube("unperturbed").is_empty() else 1
         return (n_perturbed + n_unperturbed) > 1
 
     def type_qube(
@@ -230,7 +231,7 @@ class Forecast(Dataset):
         number_axes = sorted(qube.axes()["number"])
         start = bisect.bisect_left(number, number_axes[0])
         end = bisect.bisect_right(number, number_axes[-1])
-        return qube.select({"number": number[start:end]})  # type: ignore
+        return qube.select({"number": number[start:end]})
 
     def select(
         self, selection: dict, select_to_override: bool = False
@@ -241,13 +242,13 @@ class Forecast(Dataset):
         return super().select(selection, select_to_override=select_to_override)
 
     def sample_datacube(self, qube: Optional[Qube] = None, pop: list[str] = []) -> dict:
-        qube = qube or self.qube
-        if qube.n_leaves == 0:
+        qube = self.qube if qube is None else qube
+        if qube.is_empty():
             raise ValueError("No datacubes available for this forecast")
         if self.is_ensemble and "number" in qube.axes():
             number_axes = sorted(map(int, qube.axes()["number"]))
             qube = qube.select({"number": [str(number_axes[0])]})
-        out = validate_request(list(qube.datacubes())[0])
+        out = validate_request(qube.to_datacubes()[0])
         for key in pop:
             out.pop(key, None)
         return out
