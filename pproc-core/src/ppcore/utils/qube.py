@@ -23,21 +23,9 @@ def qube_from_datacubes(datacubes: Iterable[dict]) -> Qube:
     """
     out = Qube.empty()
     # reordering only avoids mixing up dimensions: datacubes are merged into the same
-    # branch only if their keys are in the same order, so build them in sorted order.
-    # qubed guesses the type of single string values ("130" becomes an int, "20230914"
-    # a datetime) but keeps strings given in a list as strings, so wrap single values
+    # branch only if their keys are in the same order, so build them in sorted order
     out.append_many(
-        [
-            Qube.from_datacube(
-                {
-                    key: list(val) if isinstance(val, (list, tuple)) else [val]
-                    for key, val in cube.items()
-                },
-                sorted(cube),
-            )
-            for cube in datacubes
-        ],
-        reordering=True,
+        [Qube.from_datacube(cube, sorted(cube)) for cube in datacubes], reordering=True
     )
     return out
 
