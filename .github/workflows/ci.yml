@@ -13,7 +13,10 @@ on:
 
 jobs:
   ppruntime_test:
-    runs-on: ubuntu-latest
+    runs-on: platform-builder-docker
+    container:
+      image: eccr.ecmwf.int/public-ci-images/ubuntu26.04-base
+    timeout-minutes: 20
     strategy:
       fail-fast: true
       matrix:
@@ -33,7 +36,10 @@ jobs:
         fi
 
   ppcore_test:
-    runs-on: ubuntu-latest
+    runs-on: platform-builder-docker
+    container:
+      image: eccr.ecmwf.int/public-ci-images/ubuntu26.04-base
+    timeout-minutes: 20
     strategy:
       fail-fast: true
       matrix:
@@ -53,7 +59,10 @@ jobs:
         fi
 
   pproc_test:
-    runs-on: ubuntu-latest
+    runs-on: platform-builder-docker
+    container:
+      image: eccr.ecmwf.int/public-ci-images/ubuntu26.04-base
+    timeout-minutes: 20
     strategy:
       fail-fast: true
       matrix:
