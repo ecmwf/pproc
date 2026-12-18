@@ -8,13 +8,13 @@
 # nor does it submit to any jurisdiction.
 
 import earthkit.data
-from earthkit.data.encoders import grib
 import logging
 import numpy as np
 import thermofeel
 from meters import metered
 from typing import Optional
 
+from pproc.common.earthkitdata import field_to_handle
 from pproc.common.io import write_grib
 from pproc.config.targets import Target
 
@@ -126,31 +126,29 @@ def validate_utci(utci, misses, lats, lons):
 
 
 def get_datetime(fields: earthkit.data.FieldList):
-    dt = fields[0].datetime()
-    base_time = dt["base_time"]
-    valid_time = dt["valid_time"]
+    base_time = fields[0].time.base_datetime()
+    valid_time = fields[0].time.valid_datetime()
+    valid_times = [x.time.valid_datetime() for x in fields]
     assert all(
-        x == valid_time for x in fields.datetime()["valid_time"]
-    ), f"Obtained different valid times {[x for x in fields.datetime()['valid_time']]}"  # verify valid time all same
+        x == valid_time for x in valid_times
+    ), f"Obtained different valid times {valid_times}"  # verify valid time all same
     return base_time, valid_time
 
 
 def latlon(fields: earthkit.data.FieldList):
-    latlon = fields[0].to_latlon(flatten=True)
-    lat = latlon["lat"]
-    lon = latlon["lon"]
+    lat, lon = fields[0].geography.latlons(flatten=True)
     assert lat.size == lon.size
     assert fields[0].values.size == lat.size
     return lat, lon
 
 
 def field_values(fields: earthkit.data.FieldList, param: str) -> np.ndarray:
-    sel = fields.sel(param=param)
+    sel = fields.sel({"metadata.param": param})
     if len(sel) == 0:
         raise ValueError(
-            f"Field {param} not found in fields {fields.ls(namespace='mars')}"
+            f"Field {param} not found in fields {fields.ls(collections='metadata.mars')}"
         )
-    return sel.to_array()
+    return sel.to_array(flatten=True)
 
 
 def check_field_sizes(fields: earthkit.data.FieldList):
@@ -160,17 +158,14 @@ def check_field_sizes(fields: earthkit.data.FieldList):
 def step_interval(fields) -> int:
     # Derive step interval from accumulated fields
     for step_type in ["diff", "accum"]:
-        accum_field = fields.sel(stepType=step_type)
+        accum_field = fields.sel({"metadata.stepType": step_type})
         if len(accum_field) > 0:
             break
     if len(accum_field) == 0:
         raise ValueError("No accumulation fields found, can not derive step interval")
-    delta = (
-        accum_field[0].metadata()["endStep"] - accum_field[0].metadata()["startStep"]
-    )
+    delta = accum_field[0].metadata("endStep") - accum_field[0].metadata("startStep")
     check = [
-        delta == (f.metadata()["endStep"] - f.metadata()["startStep"])
-        for f in accum_field
+        delta == (f.metadata("endStep") - f.metadata("startStep")) for f in accum_field
     ]
     if not all(check):
         raise ValueError(
@@ -181,17 +176,12 @@ def step_interval(fields) -> int:
 
 def write(
     target: Target,
-    ds: "earthkit.data.FieldList | earthkit.data.core.fieldlist.Field",
+    ds: "earthkit.data.FieldList | earthkit.data.Field",
     metadata: Optional[dict] = None,
 ):
-    if isinstance(ds, earthkit.data.core.fieldlist.Field):
+    if isinstance(ds, earthkit.data.Field):
         ds = [ds]
     metadata = metadata or {}
     for f in ds:
-        field_metadata = f.metadata()
-        updates = metadata.copy()
-        # Handle wrapped metadata
-        if hasattr(field_metadata, "extra"):
-            updates.update(field_metadata.extra)
-        message = f.metadata()._handle
-        write_grib(target, message, f.values, updates)
+        message = field_to_handle(f)
+        write_grib(target, message, f.values, metadata.copy())
