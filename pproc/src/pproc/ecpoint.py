@@ -259,7 +259,7 @@ def add_to_input_sets(
 ) -> None:
     """Create fields from values and templates, and add each parameter to the
     input sets which do not have it yet"""
-    new_fields = fieldlist_from_array(values, metadata)
+    new_fields = fieldlist_from_array(values, metadata, set_data=True)
     for fields in new_fields.group_by("metadata.param"):
         field_name = fields[0].get("metadata.param")
         for input_set in input_sets:

@@ -32,7 +32,21 @@ def fieldlist_from_array(
     values: np.ndarray | Sequence[np.ndarray],
     templates: list[eccodes.Message],
     overrides: Optional[dict] = None,
+    set_data: bool = False,
 ) -> earthkit.data.FieldList:
+    """
+    Create an EarthKit FieldList from arrays of values and GRIB message templates.
+
+    Parameters:
+        values: A single numpy array or a sequence of numpy arrays containing the data.
+        templates: A list of GRIB message templates.
+        overrides: Optional dictionary of key-value pairs to override in the templates.
+        set_data: If True, encode the values into the GRIB messages.
+
+    Returns:
+        An EarthKit FieldList containing the fields created from the arrays and templates.
+    
+    """
     overrides = dict(overrides or {})
     override_bits = overrides.pop("bitsPerValue", None)
     if isinstance(values, np.ndarray) and values.ndim == 1:
@@ -56,9 +70,15 @@ def fieldlist_from_array(
         # Headers only templates do not have the bitsPerValue of the message
         bits_per_value = override_bits
         if bits_per_value is None:
-            bits_per_value = getattr(template, "extra", {}).get("bitsPerValue")
+            bits_per_value = getattr(template, "extra", {}).get("bitsPerValue", 16)
         if bits_per_value is not None:
             message.set("bitsPerValue", bits_per_value)
-        field = earthkit.data.from_source("memory", message.get_buffer())
-        fields.append(field.to_fieldlist()[0].set(values=array))
+        field = earthkit.data.from_source("memory", message.get_buffer()).to_fieldlist()[0]
+        if set_data:
+            # Data is always set in fieldlist, but not necessarily encoded in the GRIB message.
+            # For certain entrypoints, information such as the geographical layout is extracted
+            # from the values in the GRIB message 
+            encoder = earthkit.data.create_encoder("grib")
+            field = encoder.encode(data=field, values=array).to_field()
+        fields.append(field.set(values=array))
     return earthkit.data.create_fieldlist(fields)
