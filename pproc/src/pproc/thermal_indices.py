@@ -26,14 +26,13 @@ import functools
 import signal
 
 import earthkit.data
-from earthkit.data.readers.grib.metadata import GribFieldMetadata
 import numpy as np
 import thermofeel as thermofeel
 from meters import metered
 from conflator import Conflator
 
-from pproc.common.accumulation import Accumulator
 from pproc.common.accumulation_manager import AccumulationManager
+from pproc.common.earthkitdata import field_to_handle, fieldlist_from_array
 from pproc.common.parallel import create_executor, sigterm_handler
 from pproc.config.types import ThermoConfig, ThermoParamConfig
 from pproc.thermo import helpers
@@ -45,7 +44,7 @@ logger = logging.getLogger(__name__)
 def load_input(config, param: ThermoParamConfig, source: str, step: int):
     inputs = param.input_list(config.inputs, source, step=step)
 
-    ret = earthkit.data.from_source("empty")
+    ret = []
     for src in inputs:
         if src.type == "null":
             continue
@@ -58,21 +57,28 @@ def load_input(config, param: ThermoParamConfig, source: str, step: int):
             logger.debug(f"Retrieve step {step}: source {src}")
             ds = None
             if src.type == "fdb":
-                ds = earthkit.data.from_source("fdb", req, stream=True, read_all=True)
+                ds = earthkit.data.from_source("fdb", req, stream=True).to_fieldlist(
+                    read_all=True
+                )
             elif src.type == "fileset":
                 loc = src.path.format_map(req)
                 req["paramId"] = req.pop("param")
-                ds = earthkit.data.from_source("file", loc).sel(req).order_by("paramId")
+                ds = (
+                    earthkit.data.from_source("file", loc)
+                    .to_fieldlist()
+                    .sel({f"metadata.{key}": value for key, value in req.items()})
+                    .order_by("metadata.paramId")
+                )
             elif src.type == "mars":
-                ds = earthkit.data.from_source("mars", req)
+                ds = earthkit.data.from_source("mars", req).to_fieldlist()
             else:
                 raise ValueError(f"Unknown source {src}")
 
             if len(ds) == 0:
                 raise ValueError(f"No data found from source {src} for step {step}")
 
-            ret += earthkit.data.FieldList.from_array(ds.values, ds.metadata())
-    return ret
+            ret.extend(ds)
+    return earthkit.data.create_fieldlist(ret)
 
 
 def is_target_param(out_params: list[str], valid_names: set[str]) -> bool:
@@ -95,7 +101,7 @@ def process_step(
         f"Compute indices step {step}, validtime {validtime.isoformat()} - "
         + f"basetime {basetime.date().isoformat()}, time {time}"
     )
-    logger.debug(f"Inputs \n {fields.ls(namespace='mars')}")
+    logger.debug(f"Inputs \n {fields.ls(collections='metadata.mars')}")
     indices = ComputeIndices({**config.outputs.indices.metadata, **param.metadata})
 
     indices_target = config.outputs.indices.target
@@ -162,7 +168,7 @@ def process_step(
 
     # Write out intermediate fields
     for field in ["10si", "cossza", "dsrp"]:
-        sel = indices.results.sel(param=field)
+        sel = indices.results.sel({"metadata.param": field})
         if len(sel) != 0:
             helpers.write(
                 config.outputs.intermediate.target,
@@ -208,25 +214,21 @@ def main():
                 )
                 for window_id, accum in completed_windows:
                     fields = load_input(cfg, param, "inst", step)
-                    if len(accum_fields.metadata()) != 0:
+                    if len(accum_fields) != 0:
                         logger.debug(
                             f"Write out accum fields to target {cfg.outputs.accum}"
                         )
-                        accum_fields = earthkit.data.FieldList.from_array(
+                        grib_keys = {**cfg.outputs.accum.metadata, **accum.grib_keys()}
+                        accum_fields = fieldlist_from_array(
                             accum.values,
-                            [
-                                x.override(
-                                    **cfg.outputs.accum.metadata,
-                                    **accum.grib_keys(),
-                                )
-                                for x in accum_fields.metadata()
-                            ],
+                            [field_to_handle(x) for x in accum_fields],
+                            grib_keys,
                         )
                         helpers.write(
                             cfg.outputs.accum.target,
                             accum_fields,
                         )
-                        fields += accum_fields
+                        fields = earthkit.data.concat(fields, accum_fields)
 
                     assert (
                         len(fields) != 0

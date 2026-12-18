@@ -20,16 +20,16 @@
 import functools
 import signal
 import sys
-import earthkit
 import logging
 
 import numpy as np
 from conflator import Conflator
 from earthkit.meteo import vertical
-from earthkit.data import FieldList, SimpleFieldList
+from earthkit.data import create_fieldlist
 from meters import ResourceMeter
 
 from pproc.common.accumulation_manager import AccumulationManager
+from pproc.common.earthkitdata import field_to_handle, fieldlist_from_array
 from pproc.common.io import write_grib
 from pproc.common.utils import dict_product
 from pproc.common.parallel import (
@@ -49,7 +49,7 @@ def flight_level_iteration(
     dims: dict,
 ):
     ids = ", ".join(f"{k}={v}" for k, v in dims.items())
-    fields = SimpleFieldList()
+    inputs = []
     for src_name in config.inputs.names:
         src_param = getattr(pconfig, src_name, pconfig)
         requester = ParamRequester(
@@ -60,10 +60,14 @@ def flight_level_iteration(
         )
         with ResourceMeter(f"Retrieve {src_name} {ids}"):
             metadata, data = requester.retrieve_data(**dims)
-        fields += FieldList.from_array(data, [x.to_ekmetadata() for x in metadata])
+        inputs.extend(fieldlist_from_array(data, metadata))
+
+    fields = create_fieldlist(inputs)
 
     with ResourceMeter(f"Compute flight levels {ids}"):
-        lnsp = fields.sel(param="lnsp").order_by(number="ascending")
+        lnsp = fields.sel({"metadata.param": "lnsp"}).order_by(
+            {"metadata.number": "ascending"}
+        )
         # A, B params (could also be read from the GRIB)
         A, B = vertical.hybrid_level_parameters(config.n_levels, model=config.model)
         # surface pressure array
@@ -72,7 +76,7 @@ def flight_level_iteration(
         input_levels = None
         pressure_levels = None
 
-        for param in fields.group_by("param"):
+        for param in fields.group_by("metadata.param"):
             if param.metadata("param")[0] == "lnsp":
                 continue
 
@@ -82,7 +86,7 @@ def flight_level_iteration(
             if input_levels is None:
                 input_levels = param_levels
                 pressure_levels = vertical.pressure_on_hybrid_levels(
-                    A, B, sp, levels=input_levels, output="full"
+                    sp, A, B, levels=input_levels, output="full"
                 )
                 logger.debug(f"Pressure levels: {pressure_levels.shape}")
 
@@ -92,7 +96,9 @@ def flight_level_iteration(
             # interpolate cat to target pressure levels
             # this method requires cat levels sorted in ascending order with
             # respect to model level number!
-            param = param.order_by(level="ascending", number="ascending")
+            param = param.order_by(
+                {"metadata.level": "ascending", "metadata.number": "ascending"}
+            )
             out_pl = vertical.interpolate_monotonic(
                 param.values.reshape(pressure_levels.shape),
                 pressure_levels,
@@ -101,12 +107,12 @@ def flight_level_iteration(
             )
 
             out_levels = config.outputs.levels
-            templates = param.sel(level=input_levels[0])
+            templates = param.sel({"metadata.level": input_levels[0]})
             for index, lvl in enumerate(config.target_flight_levels):
                 for mem_index, values in enumerate(out_pl[index]):
                     write_grib(
                         out_levels.target,
-                        templates[mem_index].metadata()._handle,
+                        field_to_handle(templates[mem_index]),
                         values,
                         {
                             **out_levels.metadata,
