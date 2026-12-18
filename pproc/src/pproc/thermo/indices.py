@@ -18,6 +18,7 @@ import earthkit.meteo.solar
 import thermofeel
 from meters import metered
 
+from pproc.common.earthkitdata import field_to_handle, fieldlist_from_array
 from pproc.thermo.helpers import (
     compute_ehPa,
     field_values,
@@ -33,11 +34,11 @@ logger = logging.getLogger(__name__)
 
 
 def metadata_intensity(fields):
-    return fields.sel(param="2t").metadata()
+    return fields.sel({"metadata.param": "2t"})
 
 
 def metadata_accumulation(fields):
-    return fields.sel(param="fdir").metadata()
+    return fields.sel({"metadata.param": "fdir"})
 
 
 class ComputeIndices:
@@ -45,25 +46,24 @@ class ComputeIndices:
         self.out_keys = out_keys or {}
         self.results = None
 
-    def create_output(self, values, template, **overrides):
+    def create_output(self, values: np.ndarray, template: earthkit.data.FieldList, **overrides) -> earthkit.data.FieldList:
         grib_set = copy.deepcopy(self.out_keys)
         grib_set.update(overrides)
-        template = [x.override(**grib_set) for x in template]
-        return earthkit.data.FieldList.from_array(values, template)
+        return fieldlist_from_array(
+            values, [field_to_handle(x) for x in template], grib_set
+        )
 
-    def create_surface_output(self, values, template, **overrides):
+    def create_surface_output(self, values: np.ndarray, template: earthkit.data.FieldList, **overrides) -> earthkit.data.FieldList:
         grib_set = copy.deepcopy(self.out_keys)
         grib_set.update(overrides)
-        template = [
-            x.override(
-                **grib_set,
-                typeOfFirstFixedSurface=1,
-                scaleFactorOfFirstFixedSurface="MISSING",
-                scaledValueOfFirstFixedSurface="MISSING",
-            )
-            for x in template
-        ]
-        return earthkit.data.FieldList.from_array(values, template)
+        grib_set.update(
+            typeOfFirstFixedSurface=1,
+            scaleFactorOfFirstFixedSurface="MISSING",
+            scaledValueOfFirstFixedSurface="MISSING",
+        )
+        return fieldlist_from_array(
+            values, [field_to_handle(x) for x in template], grib_set
+        )
 
     @metered("cossza", out=logger.debug)
     def calc_cossza_int(self, fields):
@@ -91,14 +91,14 @@ class ComputeIndices:
 
     @metered("ws", out=logger.debug)
     def calc_ws(self, fields):
-        if "10si" in fields.indices()["param"]:
-            return fields.sel(param="10si")
+        if "10si" in fields.unique("metadata.param")["metadata.param"]:
+            return fields.sel({"metadata.param": "10si"})
 
         u10 = field_values(fields, "10u")  # m/s
         v10 = field_values(fields, "10v")  # m/s
 
         ws = np.sqrt(u10**2 + v10**2)  # m/s
-        template = fields.sel(param="10u").metadata()
+        template = fields.sel({"metadata.param": "10u"})
         return self.create_output(ws, template, paramId="207")
 
     @metered("hmdx", out=logger.debug)
@@ -152,11 +152,13 @@ class ComputeIndices:
         Note this introduces some amount of error as cossza approaches zero
         """
         # Will use dsrp if available, otherwise approximate it
-        if "dsrp" in fields.indices()["param"]:
-            return fields.sel(param="dsrp")
+        if "dsrp" in fields.unique("metadata.param")["metadata.param"]:
+            return fields.sel({"metadata.param": "dsrp"})
 
         fdir = field_values(fields, "fdir")  # W/m2
-        cossza = self.calc_field("cossza", self.calc_cossza_int, fields).to_array()
+        cossza = self.calc_field("cossza", self.calc_cossza_int, fields).to_array(
+            flatten=True
+        )
 
         dsrp = thermofeel.approximate_dsrp(fdir, cossza)
 
@@ -164,17 +166,17 @@ class ComputeIndices:
 
     def calc_field(self, name, func, fields, **kwargs):
         if self.results is not None:
-            sel = self.results.sel(param=name)
+            sel = self.results.sel({"metadata.param": name})
             if len(sel) != 0:
                 return sel
 
         res = func(fields, **kwargs)
 
-        self.field_stats(name, res.to_array())
+        self.field_stats(name, res.to_array(flatten=True))
         if self.results is None:
             self.results = res
         else:
-            self.results += res
+            self.results = earthkit.data.create_fieldlist([*self.results, *res])
         field_values(self.results, name)
 
         return res
@@ -187,8 +189,10 @@ class ComputeIndices:
         t2m = field_values(fields, "2t")  # Kelvin
         t2d = field_values(fields, "2d")  # Kelvin
 
-        ws = self.calc_field("10si", self.calc_ws, fields).to_array()  # m/s
-        mrt = self.calc_field("mrt", self.calc_mrt, fields).to_array()  # Kelvin
+        ws = self.calc_field("10si", self.calc_ws, fields).to_array(flatten=True)  # m/s
+        mrt = self.calc_field("mrt", self.calc_mrt, fields).to_array(
+            flatten=True
+        )  # Kelvin
 
         ehPa = compute_ehPa(t2m, t2d)
 
@@ -218,8 +222,10 @@ class ComputeIndices:
         t2m = field_values(fields, "2t")  # Kelvin
         t2d = field_values(fields, "2d")  # Kelvin
 
-        ws = self.calc_field("10si", self.calc_ws, fields).to_array()  # m/s
-        mrt = self.calc_field("mrt", self.calc_mrt, fields).to_array()  # Kelvin
+        ws = self.calc_field("10si", self.calc_ws, fields).to_array(flatten=True)  # m/s
+        mrt = self.calc_field("mrt", self.calc_mrt, fields).to_array(
+            flatten=True
+        )  # Kelvin
 
         wbgt = thermofeel.calculate_wbgt(t2m, mrt, ws, t2d)  # Kelvin
 
@@ -231,8 +237,10 @@ class ComputeIndices:
     def calc_gt(self, fields):
         t2m = field_values(fields, "2t")  # Kelvin
 
-        ws = self.calc_field("10si", self.calc_ws, fields).to_array()  # m/s
-        mrt = self.calc_field("mrt", self.calc_mrt, fields).to_array()  # Kelvin
+        ws = self.calc_field("10si", self.calc_ws, fields).to_array(flatten=True)  # m/s
+        mrt = self.calc_field("mrt", self.calc_mrt, fields).to_array(
+            flatten=True
+        )  # Kelvin
 
         gt = thermofeel.calculate_bgt(t2m, mrt, ws)  # Kelvin
 
@@ -244,7 +252,7 @@ class ComputeIndices:
     def calc_wbt(self, fields):
         t2m = field_values(fields, "2t")  # Kelvin
 
-        rhp = self.calc_field("2r", self.calc_rhp, fields).to_array()  # %
+        rhp = self.calc_field("2r", self.calc_rhp, fields).to_array(flatten=True)  # %
 
         wbt = thermofeel.calculate_wbt(t2_k=t2m, rh=rhp)  # Kelvin
 
@@ -255,8 +263,8 @@ class ComputeIndices:
     @metered("nefft", out=logger.debug)
     def calc_nefft(self, fields):
         t2m = field_values(fields, "2t")  # Kelvin
-        ws = self.calc_field("10si", self.calc_ws, fields).to_array()  # m/s
-        rhp = self.calc_field("2r", self.calc_rhp, fields).to_array()  # %
+        ws = self.calc_field("10si", self.calc_ws, fields).to_array(flatten=True)  # m/s
+        rhp = self.calc_field("2r", self.calc_rhp, fields).to_array(flatten=True)  # %
 
         nefft = thermofeel.calculate_normal_effective_temperature(
             t2m, ws, rhp
@@ -270,7 +278,7 @@ class ComputeIndices:
     def calc_wcf(self, fields):
         t2m = field_values(fields, "2t")  # Kelvin
 
-        ws = self.calc_field("10si", self.calc_ws, fields).to_array()  # m/s
+        ws = self.calc_field("10si", self.calc_ws, fields).to_array(flatten=True)  # m/s
 
         wcf = thermofeel.calculate_wind_chill(t2m, ws)  # Kelvin
 
@@ -281,8 +289,8 @@ class ComputeIndices:
     @metered("aptmp", out=logger.debug)
     def calc_aptmp(self, fields):
         t2m = field_values(fields, "2t")  # Kelvin
-        rhp = self.calc_field("2r", self.calc_rhp, fields).to_array()  # %
-        ws = self.calc_field("10si", self.calc_ws, fields).to_array()  # m/s
+        rhp = self.calc_field("2r", self.calc_rhp, fields).to_array(flatten=True)  # %
+        ws = self.calc_field("10si", self.calc_ws, fields).to_array(flatten=True)  # m/s
 
         aptmp = thermofeel.calculate_apparent_temperature(
             t2_k=t2m, va=ws, rh=rhp
@@ -295,8 +303,10 @@ class ComputeIndices:
     @metered("mrt", out=logger.debug)
     def calc_mrt(self, fields):
 
-        cossza = self.calc_field("cossza", self.calc_cossza_int, fields).to_array()
-        dsrp = self.calc_field("dsrp", self.calc_dsrp, fields).to_array()
+        cossza = self.calc_field("cossza", self.calc_cossza_int, fields).to_array(
+            flatten=True
+        )
+        dsrp = self.calc_field("dsrp", self.calc_dsrp, fields).to_array(flatten=True)
 
         delta = step_interval(fields)
         seconds_in_time_step = delta * 3600  # steps are in hours

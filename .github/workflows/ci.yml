@@ -74,7 +74,7 @@ jobs:
       run: |
         cd pproc
         export UV_FROZEN=1
-        uv sync --python "${{ matrix.python-version }}" --all-packages --extra fdb --extra test --extra ppcore
+        uv sync --python "${{ matrix.python-version }}" --all-packages --extra fdb --extra test
         if [ -d "tests" ]; then
           uv run -m pytest tests/ -v
         fi
