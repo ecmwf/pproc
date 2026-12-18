@@ -430,7 +430,7 @@ class WeightedMean(SimpleAccumulation):
             else:
                 coords = coords.copy()
                 init = coords.pop(0)
-            weights = list(diff / (coords[-1] - init))
+            weights = [float(w) for w in diff / (coords[-1] - init)]
         return cls(
             coords, weights=weights, sequential=sequential, metadata=metadata, name=name
         )

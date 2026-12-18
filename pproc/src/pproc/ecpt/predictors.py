@@ -2,11 +2,8 @@ import numpy as np
 import datetime
 import functools
 
-import eccodes
-import earthkit.data
 from earthkit.data import FieldList
 
-from pproc.common.io import GribMetadata
 from pproc.config.param import ParamConfig
 from pproc.config.types import ECPointConfig
 from pproc.config.preprocessing import Expression
@@ -20,15 +17,19 @@ def _local_solar_time(hour: int, longitudes: np.ndarray) -> np.ndarray:
     return temp_pos + temp_neg
 
 
+def select_param(inputs: FieldList, param: str) -> FieldList:
+    return inputs.sel({"metadata.param": param})
+
+
 def lst(
     config: ECPointConfig, param: ParamConfig, step_range: str, inputs: FieldList
 ) -> np.ndarray:
-    tp = inputs.sel(param=config.predictant)
+    tp = select_param(inputs, config.predictant)
     start, end = map(int, step_range.split("-"))
-    date_end = datetime.datetime.fromisoformat(tp[0].metadata("valid_datetime"))
+    date_end = tp[0].time.valid_datetime()
     date_mid = date_end - datetime.timedelta(hours=(end - start) / 2)
     hour = date_mid.hour
-    lon = tp[0].metadata().geography.longitudes()
+    lon = np.ravel(tp[0].geography.longitudes())
     return _local_solar_time(hour, lon)
 
 
@@ -46,7 +47,9 @@ def wind_speed(
         "200si": ["200u", "200v"],
     }
     u, v = components[name]
-    return np.sqrt(inputs.sel(param=u).values ** 2 + inputs.sel(param=v).values ** 2)
+    return np.sqrt(
+        select_param(inputs, u).values ** 2 + select_param(inputs, v).values ** 2
+    )
 
 
 def _ratio(var_num, var_den):
@@ -58,15 +61,15 @@ def _ratio(var_num, var_den):
 def cp_ratio(
     config: ECPointConfig, param: ParamConfig, step_range: str, inputs: FieldList
 ) -> np.ndarray:
-    ratio = _ratio(inputs.sel(param="cp").values, inputs.sel(param="tp").values)
+    ratio = _ratio(select_param(inputs, "cp").values, select_param(inputs, "tp").values)
     return np.where(ratio > 1, 1, ratio)
 
 
 def leaf_area_index(
     config: ECPointConfig, param: ParamConfig, step_range: str, inputs: FieldList
 ) -> np.ndarray:
-    lai_h = inputs.sel(param="cvh").values * inputs.sel(param="lai_hv").values
-    lai_l = inputs.sel(param="cvl").values * inputs.sel(param="lai_lv").values
+    lai_h = select_param(inputs, "cvh").values * select_param(inputs, "lai_hv").values
+    lai_l = select_param(inputs, "cvl").values * select_param(inputs, "lai_lv").values
     return lai_h + lai_l
 
 
@@ -85,15 +88,15 @@ def compute_predictors(
     config: ECPointConfig, param: ParamConfig, step_range: str, inputs: FieldList
 ):
     pred = []
-    expected_shape = inputs.sel(param=config.predictant).values.shape
+    expected_shape = select_param(inputs, config.predictant).values.shape
     for predictor in config.predictors:
         if isinstance(predictor, Expression):
             _, output = predictor.apply(
-                [x.as_namespace("mars") for x in inputs.metadata()], inputs.values
+                [x.get(collections="metadata.mars") for x in inputs], inputs.values
             )
             pred_values = output[0]
         else:
-            selected = inputs.sel(param=predictor)
+            selected = select_param(inputs, predictor)
             if len(selected) != 0:
                 pred_values = selected.values
             elif predictor in PREDICTORS:

@@ -21,8 +21,7 @@ import eccodes
 import pyfdb
 import mir
 import earthkit.data
-from earthkit.data.readers.grib.metadata import StandAloneGribMetadata
-from earthkit.data.readers.grib.codes import GribCodesHandle
+from earthkit.data.readers.grib.handle import GribCodesHandle
 
 from pproc.config.targets import (
     FDBTarget,
@@ -183,9 +182,11 @@ def mir_wind_input(fdb_reader, request, cached_file=None):
             )
             + ".grb"
         )
-    fields = earthkit.data.from_source("stream", fdb_reader, read_all=True)
+    fields = earthkit.data.from_source("stream", fdb_reader).to_fieldlist(read_all=True)
     # Mir expects vo and d fields to be paired, so param must be last in order
-    fields = fields.order_by([x for x in list_keys if x != "param"])
+    order_keys = [f"metadata.{x}" for x in list_keys if x != "param"]
+    if order_keys:
+        fields = fields.order_by(order_keys)
     fields.to_target("file", cached_file)
     if os.path.getsize(cached_file) == 0:
         raise RuntimeError(f"No data retrieved for request {request}")
@@ -282,7 +283,6 @@ def fdb_read_to_file(fdb, request, file_out, mir_options=None, mode="wb"):
 
 
 def fdb_write_ufunc(data, coords, fdb, template):
-
     message = (
         template.copy()
     )  # are we always copying the full message with the data values?
@@ -325,7 +325,6 @@ def write_message(target, template, data_array):
 
 
 def write(target, template, attributes, data_array):
-
     message = template.copy()
     for key, value in attributes.items():
         message[key] = value
@@ -433,10 +432,9 @@ class GribMetadata(eccodes.Message):
         clone.extra = self.extra.copy()
         return clone
 
-    def to_ekmetadata(self) -> StandAloneGribMetadata:
-        return StandAloneGribMetadata(
-            GribCodesHandle(eccodes.codes_clone(self._handle), None, None)
-        )
+    def to_handle(self) -> GribCodesHandle:
+        return GribCodesHandle(eccodes.codes_clone(self._handle), None, None)
+
 
 class MessageStream:
     def __init__(self, messages: Iterable[eccodes.Message]):

@@ -43,7 +43,7 @@ class Threshold(PProcBaseModel):
                 if value in data and f"{upper_or_lower}_scale_factor" not in data:
                     scale_factor = 0
                     threshold = data[value]
-                    while not threshold.is_integer():
+                    while isinstance(threshold, float) and not threshold.is_integer():
                         scale_factor += 1
                         threshold *= 10
                     data[f"{upper_or_lower}_scale_factor"] = scale_factor

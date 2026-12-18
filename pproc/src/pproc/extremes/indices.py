@@ -111,7 +111,7 @@ class SOT(Index):
             metadata, {"num_fields": len(ens)}
         )
         for perc in self.sot_perc:
-            sot = extreme.sot(clim, ens, perc, self.eps)
+            sot = extreme.sot(clim, ens, np.int64(perc), eps=self.eps)
             sot_keys = sot_metadata(out_template, perc, sot_keys)
             common.io.write_grib(target, out_template, sot, sot_keys)
 
