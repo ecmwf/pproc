@@ -78,6 +78,7 @@ def test_conversions(date, fcmonth, expected):
         [6, "fs", "0-6"],
         [24, "24h", "0-24"],
         [24, "12h", "12-24"],
+        ["6-12", "6h", "6-12"],
     ],
 )
 def test_timespan_to_steprange(step, timespan, expected_steprange):

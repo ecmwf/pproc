@@ -43,6 +43,7 @@ class ParamConfig(BaseModel):
     metadata: Dict[str, Any] = {}
     total_fields: int = 0
     vod2uv: bool = False
+    derive_timespan: bool = False
     _merge_exclude: tuple[str] = ("accumulations",)
 
     @model_validator(mode="after")
@@ -111,6 +112,14 @@ class ParamConfig(BaseModel):
             **kwargs,
             **inputs.overrides,
         )
+        if self.derive_timespan:
+            for req in reqs:
+                # Skip if step not yet populated in request
+                if not isinstance(req.get("step", None), (str, int)):
+                    continue
+                end, timespan = steprange_to_timespan(req["step"], "none")
+                req["timespan"] = timespan
+                req["step"] = end
 
         if self.vod2uv:
             requests = [reqs]
@@ -194,16 +203,16 @@ class ParamConfig(BaseModel):
                 req_timespan = None
                 req_steps = []
                 for step in req["step"]:
-                    start, timespan = steprange_to_timespan(step, req["timespan"])
+                    end, timespan = steprange_to_timespan(step, req["timespan"])
                     if req_timespan is None:
                         req_timespan = timespan
-                        req_steps = [start]
+                        req_steps = [end]
                     elif req_timespan != timespan:
                         yield {**req, "timespan": req_timespan, "step": req_steps}
                         req_timespan = timespan
-                        req_steps = [start]
+                        req_steps = [end]
                     else:
-                        req_steps.append(start)
+                        req_steps.append(end)
                 yield {**req, "timespan": req_timespan, "step": req_steps}
             else:
                 yield req

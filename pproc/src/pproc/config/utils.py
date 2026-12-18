@@ -72,7 +72,7 @@ def deep_update(original: dict, update: dict) -> dict:
 
 def update_request(
     base: dict | list[dict], update: dict | list[dict], method: str = "map", **kwargs
-):
+) -> list[dict]:
     if isinstance(base, dict):
         base = [base]
     if isinstance(update, dict):

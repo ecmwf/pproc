@@ -56,7 +56,7 @@ class Climatology(ParamRequester):
 
     def retrieve_data(
         self, step: int, **kwargs
-    ) -> Tuple[list[Dict], Tuple[np.array, np.array]]:
+    ) -> Tuple[list[eccodes.GRIBMessage], Tuple[np.array, np.array]]:
         """
         Retrieves data for climatology mean and standard deviation
 
@@ -66,13 +66,7 @@ class Climatology(ParamRequester):
         and
         """
         cstep = step if not self.steps else self.steps.get(step, step)
-        metadata, ret = super().retrieve_data(step=cstep, **kwargs)
-        clim_grib = {
-            "climateDateFrom": metadata[0].get("climateDateFrom"),
-            "climateDateTo": metadata[0].get("climateDateTo"),
-            "referenceDate": metadata[0].get("referenceDate"),
-        }
-        return [clim_grib], ret
+        return super().retrieve_data(step=cstep, **kwargs)
 
 
 def create_clim(
