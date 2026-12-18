@@ -15,7 +15,7 @@ import sys
 
 import numpy as np
 from conflator import Conflator
-from earthkit.data import FieldList, SimpleFieldList
+from earthkit.data import create_fieldlist
 from meters import ResourceMeter
 
 from earthkit.meteo import constants
@@ -23,6 +23,7 @@ from earthkit.meteo.thermo import specific_humidity_from_dewpoint
 
 from pproc.cape.compute import compute_cape_cin
 from pproc.common.accumulation_manager import AccumulationManager
+from pproc.common.earthkitdata import field_to_handle, fieldlist_from_array
 from pproc.common.io import write_grib
 from pproc.common.parallel import parallel_processing, sigterm_handler
 from pproc.common.param_requester import ParamRequester
@@ -41,7 +42,7 @@ def cape_iteration(
     """Process one (step, …) slice: retrieve data, compute CAPE/CIN, write output."""
     ids = ", ".join(f"{k}={v}" for k, v in dims.items())
 
-    fields = SimpleFieldList()
+    inputs = []
     for src_name in config.inputs.names:
         total = pconfig.compute_totalfields(config.inputs, src_name)
         requester = ParamRequester(
@@ -54,24 +55,29 @@ def cape_iteration(
         retrieve_dims = {**dims, "step": 0} if src_name == "zsfc" else dims
         with ResourceMeter(f"Retrieve {src_name} {ids}"):
             metadata, data = requester.retrieve_data(**retrieve_dims)
-        fields += FieldList.from_array(data, [x.to_ekmetadata() for x in metadata])
+        inputs.extend(fieldlist_from_array(data, metadata))
+
+    fields = create_fieldlist(inputs)
 
     with ResourceMeter(f"Compute CAPE/CIN {ids}"):
-        p_sfc = fields.sel(param="sp")
-        t_sfc = fields.sel(param="2t")
-        td_sfc = fields.sel(param="2d")
-        z_sfc = fields.sel(param="z", levtype="sfc")
+        pl_order = {"metadata.level": "ascending", "metadata.number": "ascending"}
+        sfc_order = {"metadata.number": "ascending"}
+        p_sfc = fields.sel({"metadata.param": "sp"}).order_by(sfc_order)
+        t_sfc = fields.sel({"metadata.param": "2t"}).order_by(sfc_order)
+        td_sfc = fields.sel({"metadata.param": "2d"}).order_by(sfc_order)
+        z_sfc = fields.sel({"metadata.param": "z", "metadata.levtype": "sfc"}).order_by(
+            sfc_order
+        )
 
-        t_pl = fields.sel(param="t").order_by(level="ascending", number="ascending")
-        q_pl = fields.sel(param="q").order_by(level="ascending", number="ascending")
-        z_pl = fields.sel(param="z", levtype="pl").order_by(
-            level="ascending", number="ascending"
+        t_pl = fields.sel({"metadata.param": "t"}).order_by(pl_order)
+        q_pl = fields.sel({"metadata.param": "q"}).order_by(pl_order)
+        z_pl = fields.sel({"metadata.param": "z", "metadata.levtype": "pl"}).order_by(
+            pl_order
         )
 
         n_members = len(p_sfc)
         levels_sorted = sorted(config.pressure_levels)
 
-        sfc_template = t_sfc[0].metadata()
 
         for member in range(n_members):
             # Surface arrays
@@ -92,16 +98,16 @@ def cape_iteration(
             zh_arr = np.empty((n_levels, n_points), dtype=np.float64)
 
             for lev_idx, level in enumerate(levels_sorted):
-                t_field = t_pl.sel(level=level)
-                q_field = q_pl.sel(level=level)
-                z_field = z_pl.sel(level=level)
+                t_field = t_pl.sel({"metadata.level": level})
+                q_field = q_pl.sel({"metadata.level": level})
+                z_field = z_pl.sel({"metadata.level": level})
 
                 t_arr[lev_idx] = t_field[member].values
                 q_arr[lev_idx] = q_field[member].values
                 zh_arr[lev_idx] = z_field[member].values / constants.g  # geopotential → height
 
             # Compute and write all configured CAPE/CIN products
-            template = sfc_template._handle
+            template = field_to_handle(t_sfc[0])
             for product in config.cape_products:
                 cape, cin = compute_cape_cin(
                     t=t_arr,
